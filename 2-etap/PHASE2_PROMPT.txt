@@ -1,0 +1,800 @@
+================================================================================
+  PHASE 2 IMPLEMENTATION PROMPT — HR Recruitment Bot Platform
+================================================================================
+
+You are working on an existing HR Recruitment Bot platform. Your task is to
+implement all 11 features of Phase 2 as described below. Read this entire
+prompt carefully before writing a single line of code.
+
+--------------------------------------------------------------------------------
+SECTION 1: PROJECT OVERVIEW & TECH STACK
+--------------------------------------------------------------------------------
+
+BACKEND (root of repo):
+  - Runtime:     Node.js + TypeScript
+  - Framework:   Express + express-async-errors
+  - Database:    SQLite via Prisma 5 ORM
+  - Bot:         Grammy (Telegram Bot API)
+  - Auth:        JWT (jsonwebtoken) + bcryptjs
+  - WebSockets:  ws library
+  - Excel:       exceljs (already installed)
+  - Key files:
+      src/index.ts              — entry point, starts Express + bot + WebSocket
+      src/api/server.ts         — Express app, middleware, route registration
+      src/api/routes/           — one file per resource
+      src/bot/BotInstance.ts    — Grammy bot, handles all Telegram messages
+      prisma/schema.prisma      — Prisma schema (SQLite)
+
+FRONTEND (admin/ subfolder):
+  - Framework:   React 18 + TypeScript + Vite
+  - Styling:     Tailwind CSS v3
+  - Routing:     react-router-dom v6
+  - HTTP:        axios (via admin/src/api/index.ts — ALL API calls go here)
+  - DnD:         @dnd-kit/core, @dnd-kit/sortable
+  - Charts:      recharts
+  - Toast:       react-hot-toast
+  - i18n:        custom useT() hook — keys in admin/src/i18n/en.json,
+                 ru.json, uz.json (ALL three files must be updated together)
+  - Key files:
+      admin/src/App.tsx                    — router, protected layout
+      admin/src/components/Sidebar.tsx     — navigation sidebar
+      admin/src/api/index.ts               — all API client functions
+      admin/src/i18n/en.json               — English translations
+      admin/src/i18n/ru.json               — Russian translations
+      admin/src/i18n/uz.json               — Uzbek translations
+
+EXISTING PAGES (admin/src/pages/):
+  Dashboard, Bots, BotDetail, Playground, Candidates, CandidateDetail,
+  Chats, Branches, Analytics, Organizations, Login, Admins, RetiredStages,
+  CandidateArchive, Calendar, BotUsers, WorkflowSettings, Landing, Register
+
+EXISTING COMPONENTS (admin/src/components/):
+  Candidatedetailpanel, Sidebar, WorkflowTimeline, TagSelector,
+  MultiApplyBadge, ScopeSelectionModal, CalendarDayModal, ConfirmModal,
+  StatusBadge
+
+EXISTING BACKEND ROUTES (src/api/routes/):
+  auth, organizations, bots, candidates, columns, questions, meetings,
+  messages, botMessages, files, branches, analytics, botUsers,
+  questionCategories, tags
+
+--------------------------------------------------------------------------------
+SECTION 2: DATABASE SCHEMA CHANGES (prisma/schema.prisma)
+--------------------------------------------------------------------------------
+
+Add the following fields and models. Run `npx prisma migrate dev --name phase2`
+after making changes.
+
+ADD to Organization model:
+  subscriptionType        String?
+  subscriptionExpiresAt   DateTime?
+  autoBlockOnExpiry       Boolean   @default(false)
+  platformUsageDuration   Int?      -- days
+
+ADD to Bot model:
+  enableMandatorySequence Boolean   @default(false)
+
+ADD to KanbanColumn model:
+  isMandatory   Boolean   @default(false)
+  description   String?
+
+ADD to Question model:
+  categoryId    String?
+  category      QuestionCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+ADD to Candidate model:
+  -- relations to CandidateStageHistory, CandidateTag (add after creating models)
+
+NEW MODEL — CandidateStageHistory:
+  model CandidateStageHistory {
+    id          String    @id @default(uuid())
+    candidateId String
+    columnId    String
+    enteredAt   DateTime  @default(now())
+    completedAt DateTime?
+    candidate   Candidate    @relation(...)
+    column      KanbanColumn @relation(...)
+    @@unique([candidateId, columnId])
+  }
+
+NEW MODEL — QuestionCategory:
+  model QuestionCategory {
+    id           String    @id @default(uuid())
+    botId        String
+    name         String
+    icon         String?
+    order        Int       @default(0)
+    bot          Bot       @relation(...)
+    questions    Question[]
+    translations QuestionCategoryTranslation[]
+  }
+
+NEW MODEL — QuestionCategoryTranslation:
+  model QuestionCategoryTranslation {
+    id         String           @id @default(uuid())
+    categoryId String
+    lang       String
+    name       String
+    category   QuestionCategory @relation(...)
+    @@unique([categoryId, lang])
+  }
+
+NEW MODEL — Tag:
+  model Tag {
+    id        String         @id @default(uuid())
+    botId     String
+    name      String
+    color     String         @default("#3B82F6")
+    bot       Bot            @relation(...)
+    candidates CandidateTag[]
+    @@unique([botId, name])
+  }
+
+NEW MODEL — CandidateTag:
+  model CandidateTag {
+    id          String    @id @default(uuid())
+    candidateId String
+    tagId       String
+    candidate   Candidate @relation(...)
+    tag         Tag       @relation(...)
+    @@unique([candidateId, tagId])
+  }
+
+NEW MODEL — BotUser:
+  model BotUser {
+    id            String    @id @default(uuid())
+    botId         String
+    telegramId    String
+    username      String?
+    fullName      String?
+    isBlocked     Boolean   @default(false)
+    firstSeen     DateTime  @default(now())
+    lastActivity  DateTime  @default(now())
+    bot           Bot       @relation(...)
+    @@unique([botId, telegramId])
+  }
+
+--------------------------------------------------------------------------------
+SECTION 3: FEATURE SPECIFICATIONS
+--------------------------------------------------------------------------------
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 1 — Landing Page, Login & Registration
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN: Public marketing page + auth pages for new organizations to sign up.
+
+BACKEND (src/api/routes/auth.ts):
+  - Add POST /api/auth/register (public, no JWT required)
+    Body: { orgName, adminName, email, password }
+    Action: create Organization + hashed admin password, return JWT token
+    (same response shape as existing login endpoint)
+
+FRONTEND:
+  admin/src/pages/Landing.tsx (already exists — verify it has):
+    - Hero section with platform name, tagline, feature highlights
+    - CTA buttons linking to /register and /login
+    - Publicly accessible (no auth required)
+
+  admin/src/pages/Register.tsx (already exists — verify it has):
+    - Form fields: Organization name, Admin name, Email, Password,
+      Confirm Password
+    - Calls authApi.register(data) on submit
+    - On success: stores JWT, redirects to /
+    - Link back to /login
+
+  admin/src/pages/Login.tsx:
+    - Add "Register" link pointing to /register
+    - Add "Forgot password" text link (no backend needed, just UI)
+
+  admin/src/App.tsx:
+    - Routes /landing and /register must be public (outside ProtectedLayout)
+
+  admin/src/api/index.ts:
+    - Add authApi.register({ orgName, adminName, email, password })
+
+  i18n: Add keys under "landing.*" and "register.*" namespaces in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 2 — Organization Subscription Tracking
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (3.jpg, 4.jpg):
+  Organizations page shows 3 summary cards at top:
+    - "JAMI TASHKILOTLAR" (Total) — bold black number
+    - "FAOL OBUNALAR" (Active) — green number
+    - "MUDDATI TUGAGAN" (Expired) — red number
+
+  Each org card shows:
+    - Name + status badge (FAOL=green / MUDDATI O'TGAN=red pill)
+    - Creation date
+    - Subscription progress bar (blue=active, red=expired)
+    - Text: "OBUNA TUGASHIGA: X KUN QOLDI (date)" for active
+    - Text: "AVTOMATIK TO'XTATILGAN: date" for expired/auto-blocked
+    - Action buttons: edit icon, power icon, "Obunani uzaytirish" (Extend) for
+      active, "Faollashtirish (To'lov)" (Activate/Pay) for expired
+
+  Create/Edit modal (4.jpg):
+    - Field: Organization name
+    - Field: Subscription type (dropdown: "Maxsus muddat" etc.)
+    - Field: Expiration date (date picker — "Amal qilish muddati")
+    - Info banner: "Belgilangan muddat tugashi bilan tizim avtomatik ravishda
+      ushbu tashkilotning botlari va dashboardini blok holatiga o'tkazadi."
+    - Buttons: "Bekor qilish" / "Saqlash va Faollashtirish"
+
+BACKEND:
+  src/api/routes/organizations.ts:
+    - Update POST /api/organizations and PUT /api/organizations/:id to accept
+      subscriptionType, subscriptionExpiresAt, autoBlockOnExpiry,
+      platformUsageDuration
+    - Add GET /api/organizations/summary → returns { total, active, expired }
+
+  src/scheduler/subscriptionChecker.ts (new file):
+    - setInterval every 60 minutes
+    - Query all orgs where autoBlockOnExpiry=true AND
+      subscriptionExpiresAt < now() AND isActive=true
+    - Set isActive=false on each expired org
+    - Export startSubscriptionChecker() function
+
+  src/index.ts:
+    - Import and call startSubscriptionChecker()
+
+FRONTEND:
+  admin/src/pages/Organizations.tsx:
+    - Add summary cards section above the org list
+    - Show subscription progress bar on each org card
+    - Days remaining calculation: Math.ceil((expiresAt - now) / 86400000)
+    - Add subscription fields to create/edit modal
+
+  admin/src/api/index.ts:
+    - Add organizationsApi.summary()
+
+  i18n: Add "organizations.subscription*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 3 — Mandatory Hiring Workflow (Sequential Stages)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (11.jpg):
+  A "Ishga olish ketma-ketligi" (Hiring Sequence) settings page showing:
+    - Toggle: "Majburiy tartibni yoqish" (Enable mandatory sequence) — green
+      toggle, ON by default in mockup
+    - Section: "JARAYON BOSQICHLARI (WORKFLOW)" with ordered stage list
+    - Each stage row has: drag handle, number, stage name, description,
+      "Majburiy" checkbox, delete icon
+    - Example stages: "Dastlabki suhbat", "Texnik imtihon / Test",
+      "Xavfsizlik xizmati tekshiruvi"
+    - "Yangi bosqich qo'shish" (Add new stage) dashed button at bottom
+    - Dark preview panel: "Xodim anketasida ko'rinishi" showing timeline
+      preview with completed (green check), in-progress (blue circle with
+      number + "MAJBURIY" badge), and locked (gray number + lock icon) stages
+
+  Candidate detail panel workflow timeline (12.jpg):
+    Left sidebar shows "ISHGA OLISH BOSQICHLARI" vertical timeline:
+      - Completed stage: green check circle, name, date (e.g. "24 Yanvar,
+        2026 • 10:30")
+      - Current stage (highlighted blue): number circle, name in bold blue,
+        "Hozirgi bosqich" label, action buttons:
+        "UCHRASHUV BELGILASH" (Schedule Meeting),
+        "TASDIQLASH" (Approve, green), "RAD ETISH" (Reject, red)
+      - Locked future stage: gray number, name, "MAJBURIY" badge (amber)
+      - Locked final stage: gray icon, "ISHGA OLISH" label
+
+BACKEND:
+  src/api/routes/columns.ts:
+    - Update POST/PUT to accept isMandatory (boolean) and description (string)
+
+  src/api/routes/bots.ts:
+    - Update PUT to accept enableMandatorySequence (boolean)
+
+  src/api/routes/candidates.ts:
+    - In PUT /:id — when columnId changes and bot has enableMandatorySequence=true:
+        1. Get bot's columns ordered by order field
+        2. Validate candidate is moving to the NEXT column only (no skipping)
+        3. If skip attempted, return 400 { error: "cannotSkipMandatory" }
+        4. Upsert CandidateStageHistory: set enteredAt on new stage,
+           set completedAt on previous stage
+    - Add GET /:id/stage-history → returns CandidateStageHistory[] with column
+
+FRONTEND:
+  admin/src/pages/WorkflowSettings.tsx (already exists — verify/complete):
+    - Toggle for enableMandatorySequence
+    - Editable ordered list of columns with name, description, isMandatory
+    - "Add stage" button
+    - Dark preview panel showing timeline visualization
+
+  admin/src/components/WorkflowTimeline.tsx (already exists — verify/complete):
+    Props: columns[], stageHistory[], currentColumnId
+    - Vertical timeline with icons for completed/current/locked stages
+    - Mandatory badge on locked mandatory stages
+
+  admin/src/pages/Candidates.tsx:
+    - In handleDragEnd: check mandatory sequence, show toast error on skip
+
+  admin/src/components/Candidatedetailpanel.tsx:
+    - Show WorkflowTimeline toggle button next to "Stage" label
+    - When shown, render WorkflowTimeline below stage selector
+    - Column options in the select show " *" suffix for mandatory columns
+
+  admin/src/api/index.ts:
+    - Update columnsApi to include isMandatory and description
+    - Add candidatesApi.stageHistory(id)
+
+  i18n: Add "workflow.*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 4 — Redesigned Candidate Detail Card
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (12.jpg):
+  Two-panel layout side by side:
+
+  LEFT PANEL — "ISHGA OLISH BOSQICHLARI" (Hiring stages, ~280px wide):
+    - Dark/white card with vertical workflow timeline (see Feature 3 design)
+    - Current stage has: "UCHRASHUV BELGILASH" button, "TASDIQLASH" (green)
+      and "RAD ETISH" (red) buttons
+
+  RIGHT PANEL — Candidate profile (flex-1):
+    - Blue gradient header area with avatar (initials circle), name, job title
+    - Contact icons row: Telegram icon, phone icon
+    - Info grid: "TELEFON" / phone number, "MANBA" / "Telegram Bot"
+    - Tabs: "Anketa javoblari" | "Hujjatlar (CV)" | "Izohlar"
+    - Answers tab: category-grouped answers (see Feature 5)
+
+IMPLEMENTATION:
+  admin/src/components/Candidatedetailpanel.tsx:
+    - The panel should fetch stageHistory alongside candidate data:
+        candidatesApi.stageHistory(candidateId)
+    - Store stageHistory in state, pass to WorkflowTimeline
+    - Keep the existing tab structure (answers/chat/files/meetings)
+    - The left sidebar with WorkflowTimeline toggles via "showTimeline" button
+      shown next to the Stage label when candidate is active
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 5 — Question Categorization
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (13.jpg, 14.jpg):
+  13.jpg — Playground: questions are shown under category headers
+    (e.g. "MAJBURIY SAVOLLAR" section at top, then custom questions)
+    Admin can manage categories (add/edit/delete) and assign each question
+    to a category via dropdown.
+
+  14.jpg — Candidate answers tab: responses grouped under category headers:
+    - "SHAXSIY SAVOLLAR" (Personal Questions) — with person icon
+    - "TAJRIBA BO'YICHA SAVOLLAR" (Experience Questions) — with lightning icon
+    - "QO'SHIMCHA MA'LUMOTLAR" (Additional Info) — with info icon
+    Each category section shows questions/answers in card-based layout.
+    Some answers display as tag chips (e.g. technologies: FIGMA, ADOBE SUITE).
+    Salary shown in green ($1,200 - $1,500).
+
+BACKEND:
+  src/api/routes/questionCategories.ts (already exists — verify/complete):
+    - GET    /api/bots/:botId/question-categories → list all categories
+    - POST   /api/bots/:botId/question-categories → create { name, icon, order }
+    - PUT    /api/question-categories/:id → update
+    - DELETE /api/question-categories/:id → delete
+    - POST   /api/question-categories/reorder → { ids: string[] }
+    - Include translations[] in responses
+
+  src/api/routes/questions.ts:
+    - Update POST/PUT to accept categoryId
+    - Include category (with translations) in GET responses
+
+  src/api/server.ts:
+    - Register questionCategories router
+
+FRONTEND:
+  admin/src/pages/Playground.tsx:
+    - Add "Kategoriyalarni boshqarish" (Manage Categories) button in header
+    - Category manager: inline modal or panel to add/edit/delete categories
+    - Each question card has a category dropdown
+    - Group question list by category when displaying
+
+  admin/src/components/Candidatedetailpanel.tsx:
+    - In answers tab: group answers by answer.question.category
+    - Show category header with icon before each group
+    - Use Map<categoryId, { name, icon, answers[] }> for grouping
+    - Answers without category go into an "Uncategorized" group
+
+  admin/src/api/index.ts:
+    - Add questionCategoriesApi: list(botId), create, update, delete, reorder
+
+  i18n: Add "categories.*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 6 — Candidate Tags / Labels
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (13.jpg — client message):
+  "Xodim profili tagiga metka degan tushunchani qo'shishimiz kerak, ya'ni
+  frontend deb belgilasan ertadan keyin shu metka orqali poisk qilishimiz mumkin"
+  = Tags appear below candidate profile; tags are searchable.
+
+BACKEND:
+  src/api/routes/tags.ts (already exists — verify/complete):
+    - GET    /api/bots/:botId/tags → list all tags for bot
+    - POST   /api/bots/:botId/tags → create { name, color }
+    - PUT    /api/tags/:id → update
+    - DELETE /api/tags/:id → delete
+    - POST   /api/candidates/:id/tags → assign tag { tagId }
+    - DELETE /api/candidates/:id/tags/:tagId → unassign
+
+  src/api/routes/candidates.ts:
+    - Add tags filter: GET /api/candidates?tagId=xxx
+    - Include tags (with tag details) in GET /api/candidates/:id response
+
+FRONTEND:
+  admin/src/components/TagSelector.tsx (already exists — verify it matches):
+    Props: candidateId, botId, currentTags: CandidateTag[], onTagsChange: fn
+    - Shows assigned tags as colored chips with × remove button
+    - "+ Metka qo'shish" button opens dropdown
+    - Dropdown: list of available tags to assign, plus "Create new tag" form
+    - New tag form: name input + color picker (6 preset colors)
+
+  admin/src/components/Candidatedetailpanel.tsx:
+    - Show TagSelector below the header (between header and status section)
+    - Pass currentTags={candidate.tags ?? []} and onTagsChange={reloadCandidate}
+
+  admin/src/pages/Candidates.tsx:
+    - Show tag chips on kanban candidate cards
+    - Add tag filter in filter bar (filter by tagId)
+
+  admin/src/api/index.ts:
+    - Add tagsApi: list(botId), create, update, delete, assign, unassign
+
+  i18n: Add "tags.*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 7 — Calendar View
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (1.jpg, 2.jpg):
+
+  1.jpg — Monthly calendar grid:
+    - Header: 4 legend pills — "ARIZALAR" (blue dot), "UCHRASHUVLAR" (yellow),
+      "O'TGANLAR" (green), "O'TMAGANLAR" (red)
+    - Day columns: DUSHANBA–YAKSHANBA (Mon–Sun), Sunday in red
+    - Empty days show "Bo'sh" (Empty) in light gray
+    - Days with data show colored bullet items:
+        • blue  "12 ariza"   (applications)
+        • yellow "4 uchr."   (meetings/interviews)
+        • green  "2 o'tdi"   (attended/passed)
+        • red    (not shown if 0)
+    - Today's cell has blue "BUGUN" badge
+    - Month navigation arrows (prev/next)
+
+  2.jpg — Day detail modal (click on a day):
+    - Header: "26-Mart, 2026" + "Kuningiz haqida batafsil ma'lumot" subtitle
+    - 4 stat cards in a row:
+        blue   "3 / ARIZA"     (applications)
+        yellow "2 / INTERVYU"  (interviews)
+        green  "1 / O'TDI"     (attended)
+        red    "0 / RAD ETILDI" (rejected/no-show)
+    - Two tabs: "Rejalashtirilgan intervyular" | "Yangi arizalar"
+    - Interview tab: list with avatar, name, position + time, status badge
+        (O'TDI=green, KUTILMOQDA=yellow)
+    - Bottom buttons: "Yopish" + "Hisobotni yuklash" (blue)
+
+BACKEND:
+  src/api/routes/analytics.ts:
+    - Add GET /api/analytics/calendar?month=&year=&botId=
+      Returns: array of { date, applications, meetings, attended, noShow }
+    - Add GET /api/analytics/calendar/:date?botId=
+      Returns: { stats: {applications,meetings,attended,noShow},
+                 interviews: [{candidate, meeting, status}],
+                 applications: [{candidate}] }
+
+FRONTEND:
+  admin/src/pages/Calendar.tsx (already exists — verify/complete):
+    - Monthly grid, Mon–Sun columns, prev/next month navigation
+    - Dot-colored counts per day for each metric
+    - Today highlighted
+    - Click day → open CalendarDayModal
+
+  admin/src/components/CalendarDayModal.tsx (already exists — verify/complete):
+    - Stat cards row (4 colored cards)
+    - Two tabs: interviews / applications
+    - "Download report" button (can be placeholder)
+
+  admin/src/components/Sidebar.tsx:
+    - "Kalendar" nav item with calendar icon, route: /calendar
+
+  admin/src/App.tsx:
+    - Add /calendar route (protected)
+
+  admin/src/api/index.ts:
+    - Add analyticsApi.calendar(month, year, botId?)
+    - Add analyticsApi.calendarDay(date, botId?)
+
+  i18n: Add "calendar.*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 8 — Unified Hired & Archive Page
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (6.jpg, 7.jpg, 8.jpg):
+
+  6.jpg — Empty state, "Rad etganlar / Arxiv" tab selected:
+    - Page title "Arxiv", subtitle "Nomzodlarning to'liq tarixi"
+    - Search bar top-right
+    - Two tabs: "Ishga qabul qilinganlar 12" (green check icon) |
+                "Rad etilganlar / Arxiv 45" (red X icon) — with counts
+    - Empty state illustration with message
+
+  7.jpg — Hired tab, table layout:
+    - Columns: NOMZOD | ALOQA | LAVOZIM | QABUL SANASI
+    - Each row: avatar, name, @username | phone | position badge | date
+
+  8.jpg — Hired tab, date-grouped list layout:
+    - Section headers: "BUGUN — 27-MART, 2026", "KECHA — 26-MART, 2026"
+    - Each row: avatar, name + @username, phone, position badge, time (HH:mm)
+
+IMPLEMENTATION:
+  admin/src/pages/CandidateArchive.tsx (already exists — verify/complete):
+    - Two tabs: Hired / Rejected+Archive with candidate counts
+    - Date-grouped chronological list
+    - Search bar filtering by name
+    - Bot filter dropdown (filter by which bot they came from)
+    - Each row shows: avatar, name, username, phone, position, date/time
+    - Clicking a row opens CandidateDetailPanel
+
+  admin/src/App.tsx:
+    - Route /archive → CandidateArchive page
+    - Old routes /hired and /past-candidates → redirect to /archive
+
+  admin/src/components/Sidebar.tsx:
+    - Single "Arxiv" nav item (replace any separate hired/archive items)
+
+  i18n: Add "archive.*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 9 — Multi-Application Detection
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (5.jpg):
+  Kanban pipeline cards for candidates with multiple applications show:
+    - A badge in the top-right corner: amber triangle with "⚠ x3 ariza" or
+      blue "x2 ariza" text
+    - "MULTI-APPLY" green tag chip on the card body
+
+BACKEND:
+  src/api/routes/candidates.ts:
+    - Add GET /:id/other-applications
+      → query Candidate by same telegramId (or phone) across all bots
+      → return array of { id, botName, position, status, createdAt }
+    - In GET /api/candidates (list), include _count of applications per
+      telegramId as applicationCount field
+
+FRONTEND:
+  admin/src/components/MultiApplyBadge.tsx (already exists — verify/complete):
+    Props: candidateId (fetch other applications from API)
+    - Shows numeric badge if count > 1
+    - On click, shows popover/dropdown listing all other applications
+    - Each entry: bot name, position, status, date
+
+  admin/src/pages/Candidates.tsx:
+    - Show MultiApplyBadge on kanban CandidateCard when applicationCount > 1
+    - Show "MULTI-APPLY" tag chip on cards with multiple applications
+
+  admin/src/components/Candidatedetailpanel.tsx:
+    - Show MultiApplyBadge next to candidate name in header
+
+  admin/src/api/index.ts:
+    - Add candidatesApi.otherApplications(id)
+
+  i18n: Add "multiApply.*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 10 — Bot Users Management
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (9.jpg):
+  Page title "Bot foydalanuvchilari", subtitle "Botdan foydalangan jami X ta..."
+  Top-right: search bar + "Eksport (.xlsx)" button (dark)
+  4 summary cards:
+    - "BUGUNGI AKTIVLAR" (Today's active) — blue icon, number
+    - "QORA RO'YXATDAGILAR" (Blacklisted) — red icon, red number,
+      "Ariza topshira olmaydi" subtitle
+    - "JAMI ARIZALAR" (Total applications) — green icon, number
+    - "+ YANGI FILTR" placeholder card
+
+  Table columns: FOYDALANUVCHI | STATUS | BOTGA KIRGAN | OXIRGI FAOLLIK |
+                 ARIZALAR | AMALLAR
+  Each row:
+    - Avatar with initials, full name, @username
+    - Status badge: "ACTIVE" (green) or "BANNED" (red)
+    - First seen date + time
+    - Last activity (relative: "Bugun 11:05", "Mar 01, 2026")
+    - Applications count badge (colored circle with number)
+    - Actions: ban icon button (tooltip "Qora ro'yxatga kiritish (Ban)") or
+               "UNBAN" green button if already banned
+  Bottom info banner (amber):
+    "Qora ro'yxatga kiritilgan foydalanuvchilar Telegram botingizda 'Start'
+    tugmasini bosganda, ularga ariza topshirish imkoniyati yopilgani haqida
+    avtomatik xabar yuboriladi va bot menyusi bloklanadi."
+
+BACKEND:
+  src/api/routes/botUsers.ts (already exists — verify/complete):
+    - GET  /api/bot-users?botId=&search=&page=&limit=
+      → list BotUser records with application count
+    - POST /api/bot-users/:id/block   → set isBlocked=true
+    - POST /api/bot-users/:id/unblock → set isBlocked=false
+    - GET  /api/bot-users/export?botId= → returns xlsx file via exceljs
+
+  src/api/server.ts:
+    - Register botUsers router
+
+  src/bot/BotInstance.ts:
+    - At the VERY START of every message/callback handler (before any other
+      processing):
+        1. Look up BotUser by (botId, telegramId) — upsert to track activity
+        2. If isBlocked=true: send "Siz bloklangansiz..." message and RETURN
+           (do not process further)
+    - On /start command: upsert BotUser (create if new, update lastActivity)
+
+FRONTEND:
+  admin/src/pages/BotUsers.tsx (already exists — verify/complete):
+    - Summary cards (4)
+    - Search bar + export button
+    - Table with all columns from design
+    - Ban/Unban action buttons
+    - Amber info banner at bottom
+    - Bot selector dropdown (if multiple bots)
+
+  admin/src/components/Sidebar.tsx:
+    - "Bot foydalanuvchilari" nav item, route: /bot-users
+
+  admin/src/App.tsx:
+    - Add /bot-users route (protected)
+
+  admin/src/api/index.ts:
+    - Add botUsersApi: list(params), block(id), unblock(id), exportUrl(botId)
+
+  i18n: Add "botUsers.*" keys in all 3 files.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FEATURE 11 — Hire/Archive Scope Selection
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+DESIGN (10.jpg):
+  Modal with candidate avatar + name header, then:
+    Section "QAMROVNI BELGILANG" (Select scope):
+      Radio option 1 (selected, outlined in blue):
+        "Aynan joriy arizani"  — "Default" badge
+        subtitle: "Faqat tanlangan vakansiya bo'yicha harakat"
+      Radio option 2:
+        "Barcha arizalarini"
+        subtitle: "Nomzodning barcha (4 ta) arizalarini qamrab oladi"
+    Section "HARAKATNI TANLANG" (Choose action):
+      Two colored cards side by side:
+        green: person+check icon / "Ishga olish" (Hire)
+        red:   person+lock icon  / "Qora ro'yxat" (Blacklist)
+      Full-width gray button: archive icon + "Arxivga yuborish" (Archive)
+    Footer note: "Eslatma: Qamrovni tanlaganingizdan so'ng harakat tugmasini
+    bosing."
+
+BACKEND:
+  src/api/routes/candidates.ts:
+    - Add PUT /api/candidates/bulk-status
+      Body: { ids: string[], status: string }
+      → update status on all given candidate IDs
+
+FRONTEND:
+  admin/src/components/ScopeSelectionModal.tsx (already exists — verify/complete):
+    Props: candidateId, action: "hired"|"archived", onClose, onDone
+    - Shows candidate info header
+    - Two radio options (current application only vs all applications)
+    - Three action buttons: Hire (green), Blacklist (red), Archive (gray)
+    - Calls candidatesApi.bulkStatus or candidatesApi.update depending on scope
+
+  admin/src/components/Candidatedetailpanel.tsx:
+    - On "Mark as Hired" or "Archive" button click:
+        if candidate.applicationCount > 1: show ScopeSelectionModal
+        else: proceed with normal handleStatusChange
+
+  admin/src/api/index.ts:
+    - Add candidatesApi.bulkStatus({ ids, status })
+
+  i18n: Add "scope.*" keys in all 3 files.
+
+--------------------------------------------------------------------------------
+SECTION 4: I18N REQUIREMENTS
+--------------------------------------------------------------------------------
+
+Every user-visible string must use the t() hook. Update ALL THREE files:
+  admin/src/i18n/en.json
+  admin/src/i18n/ru.json
+  admin/src/i18n/uz.json
+
+New top-level namespaces to add (add all three per file):
+  "landing"       — landing page strings
+  "register"      — registration page strings
+  "workflow"      — workflow/stages strings
+  "categories"    — question category strings
+  "tags"          — tag/label strings
+  "calendar"      — calendar page strings
+  "archive"       — unified archive page strings
+  "multiApply"    — multi-application strings
+  "botUsers"      — bot users page strings
+  "scope"         — scope selection modal strings
+
+Also extend existing namespaces:
+  "organizations" — add subscription-related keys
+  "candidates"    — add branchLabel, applicationCount keys
+
+Uzbek (uz.json) is the primary/reference language based on the client mockups.
+
+--------------------------------------------------------------------------------
+SECTION 5: IMPLEMENTATION ORDER (dependency-safe)
+--------------------------------------------------------------------------------
+
+Execute in this order to avoid broken imports:
+
+  1. Prisma schema migration (all new models + fields)
+  2. Backend route files (questionCategories, tags, botUsers — new files)
+  3. Backend route updates (organizations, columns, bots, candidates, analytics)
+  4. src/api/server.ts — register new routes
+  5. src/bot/BotInstance.ts — add BotUser upsert + block check
+  6. src/scheduler/subscriptionChecker.ts — new file
+  7. src/index.ts — start subscription checker
+  8. admin/src/api/index.ts — add all new API functions
+  9. admin/src/components/* — WorkflowTimeline, TagSelector, MultiApplyBadge,
+     ScopeSelectionModal, CalendarDayModal
+  10. admin/src/pages/* — Calendar, CandidateArchive, BotUsers, WorkflowSettings,
+      Landing, Register
+  11. admin/src/components/Candidatedetailpanel.tsx — integrate all new components
+  12. admin/src/pages/Candidates.tsx — mandatory DnD, tags, multi-apply badge
+  13. admin/src/pages/Playground.tsx — category management
+  14. admin/src/pages/Organizations.tsx — subscription UI
+  15. admin/src/pages/Login.tsx — add register/forgot links
+  16. admin/src/components/Sidebar.tsx — new nav items
+  17. admin/src/App.tsx — new routes
+  18. i18n files — all three languages
+
+--------------------------------------------------------------------------------
+SECTION 6: CODE CONVENTIONS TO FOLLOW
+--------------------------------------------------------------------------------
+
+- All components use React.FC<Props> with explicit interface
+- Use `const { t } = useT()` for all user-visible strings
+- API calls always go through admin/src/api/index.ts — never call fetch/axios
+  directly from components
+- Tailwind only — no inline styles except dynamic colors (e.g. tag colors)
+- Backend routes use express-async-errors — no try/catch needed in routes
+- Prisma queries use prisma.model.findMany() style — no raw SQL
+- All new backend routes must be registered in src/api/server.ts
+- New route files export a single express Router as default
+- Error responses: res.status(4xx).json({ error: "camelCaseKey" })
+- Do NOT add extra error handling, fallbacks, or abstractions beyond what
+  the features require
+- Do NOT add comments or docstrings to code you did not change
+- Do NOT add features or UI not described in this prompt
+
+--------------------------------------------------------------------------------
+SECTION 7: VERIFICATION CHECKLIST
+--------------------------------------------------------------------------------
+
+After implementation, verify:
+
+  [ ] npx prisma migrate dev succeeds with no errors
+  [ ] npx tsc --noEmit (backend) — zero errors
+  [ ] cd admin && npx vite build — zero errors (chunk size warnings OK)
+  [ ] GET /api/organizations/summary returns { total, active, expired }
+  [ ] POST /api/auth/register creates org + admin, returns JWT
+  [ ] PUT /api/candidates/:id with a column skip returns 400 when mandatory
+  [ ] POST /api/bot-users/:id/block sets isBlocked=true
+  [ ] GET /api/bot-users/export?botId= returns xlsx Content-Type
+  [ ] /register page accessible without auth
+  [ ] /landing page accessible without auth
+  [ ] /calendar page renders monthly grid
+  [ ] /archive page renders two tabs with candidate lists
+  [ ] /bot-users page renders table with ban/unban buttons
+  [ ] /workflow-settings page renders stage list with mandatory checkboxes
+  [ ] CandidateDetailPanel shows TagSelector, MultiApplyBadge, WorkflowTimeline
+  [ ] Candidate answers tab groups by category
+  [ ] All strings translated in EN, RU, UZ
+
+================================================================================
+END OF PROMPT
+================================================================================

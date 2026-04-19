@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc:*)",
+      "Bash(npx prisma *)",
+      "Bash(python3)",
+      "Bash(grep -o \"\\\\\"[a-zA-Z0-9_]*\\\\\":\" c:\\\\\\\\Users\\\\\\\\user\\\\\\\\Desktop\\\\\\\\hr-recruitment-bot\\\\\\\\hr-bot\\\\\\\\admin\\\\\\\\src\\\\\\\\i18n\\\\\\\\en.json)",
+      "Bash(grep -v \"^,$\")",
+      "Bash(grep -v \"^\\\\.$\")",
+      "Bash(grep -v \"^T$\")",
+      "Bash(chmod +x /tmp/compare_keys.sh)",
+      "Bash(bash /tmp/compare_keys.sh)",
+      "Bash(grep -r \"botUsers\\\\\\\\.columns\\\\\\\\.\" \"/c/Users/user/Desktop/hr-recruitment-bot/hr-bot/admin/src\" --include=\"*.tsx\")",
+      "Bash(node -e ' *)"
+    ]
+  }
+}

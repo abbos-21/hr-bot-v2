@@ -1,0 +1,42 @@
+1.jpg
+[3/27/2026 11:49 AM] Muhriddin Orzimatov 🇺🇿: Kalendar shunaqa bo’lishi kerak
+
+2.jpg
+[3/27/2026 11:50 AM] Muhriddin Orzimatov 🇺🇿: Sana ustiga bosilganda shunaqa modalka chiqishi kerak. Uchrashilgan, kelgan kelmaganlarni alohida ko’rsatish kerak
+
+3.jpg
+[3/27/2026 11:53 AM] Muhriddin Orzimatov 🇺🇿: Tashkilotlar oynasi shunaqa bolish kerak
+
+4.jpg
+[3/27/2026 11:54 AM] Muhriddin Orzimatov 🇺🇿: Yangi tashkilot yaratilganda uni amal qilish muddatini ham kiritish kerak yani platformadan qancha vaqt davomida foydalana olishi haqida
+
+5.jpg
+[3/27/2026 11:56 AM] Muhriddin Orzimatov 🇺🇿: 1 ta akkauntdan bir nechta ariza topshirganlarni shunaqa belgilab ketish kerak. Shu belgi ustiga bosganda aynan shu akkaunt arizalarini shu oynada chiqarib berish kerak
+
+6.jpg, 7.jpg
+[3/27/2026 12:09 PM] Muhriddin Orzimatov 🇺🇿: Ishga qabul qilingan va arxiv oynasini birlashtirish
+
+8.jpg
+[3/27/2026 12:11 PM] Muhriddin Orzimatov 🇺🇿: Sahifa ichidagi ro’yxat shunaqa tartibda bo’lishi kerak
+
+9.jpg
+[3/27/2026 12:15 PM] Muhriddin Orzimatov 🇺🇿: Bot foydalanuvchilarini alohida shunaqa joyi bo’lishi kerak ro’yxat holatida ko’radigan.
+BU yerda bloklash imkoni bo’lishi kerak, bloklansa shu nomzod qayta bottan ariza topshira olmaslik kerak
+
+10.jpg
+[3/27/2026 12:22 PM] Muhriddin Orzimatov 🇺🇿: Ishga olish yoki arxivlash tugmasini yoniga yuqoridagidek galochkali tanlaydigan yechim kerak
+
+11.jpg
+[3/27/2026 12:26 PM] Muhriddin Orzimatov 🇺🇿: Xodim ishga olishda shunaqa majburiy ketma-ketlikni joriy qilish kerak. Bu esa kandidatlar ustunidagi ustun nomlari uchun xizmat qiladi. Xodimni ustunini qo’lda faqatgina keyingi etapga uzgartirish mumkin bo’lishi kerak
+
+12.jpg
+[3/27/2026 12:29 PM] Muhriddin Orzimatov 🇺🇿: Kandidatlardagi kartochka ustiga bosganda status va xodim ma’lumotlari shunaqa ko’rinishda bo’lishi kerak
+
+13.jpg
+[3/27/2026 12:31 PM] Muhriddin Orzimatov 🇺🇿: Savollarni kategoriyalab ketish kerak
+[3/27/2026 12:33 PM] Muhriddin Orzimatov 🇺🇿: Xodim profili tagiga metka degan tushunchani qo’shishimiz kerak, ya’ni frontend deb belgilasan ertadan keyin shu metka orqali poisk qilishimiz mumkin
+
+14.jpg
+[3/27/2026 12:34 PM] Muhriddin Orzimatov 🇺🇿: Kategoriyalash xodim anketa javoblarida shunaqa ketma-ketlikda chiqishi uchun kerak
+[3/27/2026 12:40 PM] Muhriddin Orzimatov 🇺🇿: Landing page, login va register oynasi ham tayyorlashimiz kerak
+[3/27/2026 12:40 PM] Muhriddin Orzimatov 🇺🇿: 2-etap shulardan iborat
